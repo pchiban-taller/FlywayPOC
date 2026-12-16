@@ -1,0 +1,74 @@
+# Three SQL Server containers, one per environment, each holding one database built from
+# ../00-existing-database.sql. Start from this folder with:  docker compose up -d
+#
+#   container       database       host port
+#   pocbank-dev     POCBank_dev    127.0.0.1:14331
+#   pocbank-qa      POCBank_qa     127.0.0.1:14332
+#   pocbank-prod    POCBank_prod   127.0.0.1:14333
+#
+# The *-init services run once: they create the database and load the script only when the
+# database does not exist yet, so restarting the stack never reloads it over your changes.
+
+# Fixed project name, so volumes and containers keep their names whatever folder this runs from.
+name: flywayliquibasepoc
+
+x-mssql: &mssql
+  image: mcr.microsoft.com/mssql/server:2022-latest
+  environment:
+    ACCEPT_EULA: "Y"
+    MSSQL_SA_PASSWORD: ${SA_PASSWORD:?Set SA_PASSWORD in .env}
+    MSSQL_PID: Developer
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 20s
+  restart: unless-stopped
+
+x-init: &init
+  image: mcr.microsoft.com/mssql/server:2022-latest
+  entrypoint: ["/bin/bash", "/scripts/init-db.sh"]
+  volumes:
+    - ../00-existing-database.sql:/scripts/00-existing-database.sql:ro
+    - ./init-db.sh:/scripts/init-db.sh:ro
+  restart: "no"
+
+services:
+  pocbank-dev:
+    <<: *mssql
+    container_name: pocbank-dev
+    ports: ["127.0.0.1:14331:1433"]
+    volumes: [pocbank-dev-data:/var/opt/mssql]
+
+  pocbank-qa:
+    <<: *mssql
+    container_name: pocbank-qa
+    ports: ["127.0.0.1:14332:1433"]
+    volumes: [pocbank-qa-data:/var/opt/mssql]
+
+  pocbank-prod:
+    <<: *mssql
+    container_name: pocbank-prod
+    ports: ["127.0.0.1:14333:1433"]
+    volumes: [pocbank-prod-data:/var/opt/mssql]
+
+  pocbank-dev-init:
+    <<: *init
+    environment: { DB_HOST: pocbank-dev, DB_NAME: POCBank_dev, SA_PASSWORD: "${SA_PASSWORD}" }
+    depends_on: { pocbank-dev: { condition: service_healthy } }
+
+  pocbank-qa-init:
+    <<: *init
+    environment: { DB_HOST: pocbank-qa, DB_NAME: POCBank_qa, SA_PASSWORD: "${SA_PASSWORD}" }
+    depends_on: { pocbank-qa: { condition: service_healthy } }
+
+  pocbank-prod-init:
+    <<: *init
+    environment: { DB_HOST: pocbank-prod, DB_NAME: POCBank_prod, SA_PASSWORD: "${SA_PASSWORD}" }
+    depends_on: { pocbank-prod: { condition: service_healthy } }
+
+volumes:
+  pocbank-dev-data:
+  pocbank-qa-data:
+  pocbank-prod-data:
