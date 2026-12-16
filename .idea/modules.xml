@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/FlywayLiquibasePOC.iml" filepath="$PROJECT_DIR$/FlywayLiquibasePOC.iml" />
+      <module fileurl="file://$PROJECT_DIR$/FlywayPOC.iml" filepath="$PROJECT_DIR$/FlywayPOC.iml" />
     </modules>
   </component>
 </project>
