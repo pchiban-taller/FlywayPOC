@@ -1,0 +1,146 @@
+# Exercise 12: validate every pull request against a throwaway database, deploy to qa on merge to main.
+name: Database
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Throwaway SQL Server inside each job: it lives only as long as the job and is reachable only from the
+# runner, so its password is not a secret.
+env:
+  SA_PASSWORD: Ci_Throwaway_2026
+  DB_PASSWORD: Ci_Throwaway_2026
+
+jobs:
+  # An EMPTY SQL Server built only from flyway/migrations: proves the migrations alone recreate the schema,
+  # publishes the SQL they run, and checks that a second migrate has nothing left to do.
+  validate:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      DB_NAME: POCBank_ci
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Ci_Throwaway_2026
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Ci_Throwaway_2026 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s --health-timeout 5s --health-retries 20 --health-start-period 20s
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the empty database
+        run: |
+          docker exec ${{ job.services.mssql.id }} /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa \
+            -P "$SA_PASSWORD" -b -Q "CREATE DATABASE [$DB_NAME]"
+
+      - name: Collect the SQL that migrate will run
+        run: |
+          .github/scripts/flyway.sh info -outputType=json > info.json
+          jq -r '.migrations[] | select(.state == "Pending") | .filepath' info.json > pending.txt
+          if [ ! -s pending.txt ]; then
+            echo "::warning::flyway/migrations has no migrations: nothing to validate."
+          fi
+          while read -r path; do
+            file="flyway/migrations/${path#/flyway/project/migrations/}"
+            printf -- '-- ======== %s\n' "$file"
+            cat "$file"
+            printf '\n'
+          done < pending.txt > pending.sql
+          {
+            echo "### Migrations to run on an empty database"
+            echo
+            jq -r '.migrations[] | select(.state == "Pending")
+                   | "- `\(.filepath | sub("^/flyway/project/"; "flyway/"))` (\(.category))"' info.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migration-sql
+          path: |
+            pending.sql
+            info.json
+
+      - name: Migrate the empty database
+        run: .github/scripts/flyway.sh migrate
+
+      - name: A second migrate has nothing left to do
+        run: |
+          executed=$(.github/scripts/flyway.sh migrate -outputType=json | jq '.migrationsExecuted')
+          echo "Second migrate executed $executed migrations."
+          if [ "$executed" != "0" ]; then
+            echo "::error::A second migrate ran $executed migrations: the migrations are not stable."
+            exit 1
+          fi
+
+      - name: Final state
+        run: |
+          {
+            echo "### Schema history after migrate"
+            echo '```'
+            .github/scripts/flyway.sh info | sed -n '/^+/,$p'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # qa lives on a laptop the runner cannot reach, so this job builds a stand-in: the existing database from
+  # 00-existing-database.sql, adopted as in exercise 1 (baseline at version 1), then a normal migrate.
+  # At PCBB it would run on a self-hosted runner inside the network, with DB_HOST, DB_NAME and DB_PASSWORD
+  # read from the qa environment's secrets, and without the service and the two "stand-in" steps.
+  deploy-qa:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: qa
+    concurrency:
+      group: deploy-qa
+      cancel-in-progress: false
+    env:
+      DB_NAME: POCBank_qa
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Ci_Throwaway_2026
+        ports: ["1433:1433"]
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Ci_Throwaway_2026 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s --health-timeout 5s --health-retries 20 --health-start-period 20s
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: "Stand-in: the existing qa database"
+        run: |
+          sql() { docker exec -i ${{ job.services.mssql.id }} /opt/mssql-tools18/bin/sqlcmd -C -S localhost \
+                    -U sa -P "$SA_PASSWORD" -b "$@"; }
+          sql -Q "CREATE DATABASE [$DB_NAME]"
+          sql -d "$DB_NAME" -i /dev/stdin -o /dev/null < 00-existing-database.sql
+
+      - name: "Stand-in: adopt it as in exercise 1"
+        run: .github/scripts/flyway.sh baseline -baselineVersion=1 -baselineDescription="existing database"
+
+      - name: Pending on qa
+        run: |
+          {
+            echo "### Pending on qa before migrate"
+            echo '```'
+            .github/scripts/flyway.sh info | sed -n '/^+/,$p'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Migrate qa
+        run: .github/scripts/flyway.sh migrate
+
+      - name: Final state
+        run: |
+          {
+            echo "### Schema history on qa after migrate"
+            echo '```'
+            .github/scripts/flyway.sh info | sed -n '/^+/,$p'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
