@@ -2,5 +2,10 @@
 <project version="4">
   <component name="SqlDialectMappings">
     <file url="file://$PROJECT_DIR$/flyway/exercises/09-manual-hotfix/R__30_spCreateBatch.sql" dialect="TSQL" />
+    <file url="file://$PROJECT_DIR$/flyway/migrations/R__10_fnNetTarget.sql" dialect="TSQL" />
+    <file url="file://$PROJECT_DIR$/flyway/migrations/R__20_vwPendingWires.sql" dialect="TSQL" />
+    <file url="file://$PROJECT_DIR$/flyway/migrations/R__30_spCreateBatch.sql" dialect="TSQL" />
+    <file url="file://$PROJECT_DIR$/flyway/migrations/R__40_trWires_Version.sql" dialect="TSQL" />
+    <file url="file://$PROJECT_DIR$/flyway/migrations/V1__existing_database.sql" dialect="TSQL" />
   </component>
 </project>
