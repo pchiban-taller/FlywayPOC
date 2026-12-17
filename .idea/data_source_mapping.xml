@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="DataSourcePerFileMappings">
-    <file url="file://$PROJECT_DIR$/flyway/exercises/09-manual-hotfix/hotfix-run-by-hand-on-prod.sql" value="5eb8e807-2b18-4d6f-8b06-9b7b393c78fe" />
+    <file url="file://$PROJECT_DIR$/flyway/exercises/09-manual-hotfix/hotfix-run-by-hand-on-prod.sql" value="dd613e81-7a58-4a1d-9963-868cdd021bb0" />
   </component>
 </project>
