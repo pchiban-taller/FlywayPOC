@@ -13,14 +13,14 @@ BEGIN
      WHERE @max_amount IS NULL OR p.amount <= @max_amount;
 
     -- One row per client in the batch, instead of a bare count.
-    SELECT c.client_name,
+    SELECT c.bank_name,
            COUNT(*)      AS wires,
            SUM(w.amount) AS total_amount
       FROM dbo.tblWireBatchItems b
       JOIN dbo.tblWires w   ON w.xfer_id = b.xfer_id
       JOIN dbo.tblClients c ON c.aba_no = w.aba_no
      WHERE b.batch_id = @batch_id
-     GROUP BY c.client_name
-     ORDER BY c.client_name;
+     GROUP BY c.bank_name
+     ORDER BY c.bank_name;
 END;
 GO
